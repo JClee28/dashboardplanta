@@ -513,7 +513,8 @@ if opcion_menu == "📈 Resumen Ceo & Proyecciones":
     # Estilos del layout gráfico (con bloqueo táctil para celular)
     fig_proyecciones.update_layout(
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,itemclick=False,        # <--- Evita que se oculte la serie al tocarla
+        itemdoubleclick=False),
         margin=dict(l=20, r=20, t=40, b=20),
         plot_bgcolor='rgba(0,0,0,0)',
         paper_bgcolor='rgba(0,0,0,0)',
