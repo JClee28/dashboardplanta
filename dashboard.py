@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.03:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.04:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
@@ -294,9 +294,6 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
 
     # fin parte 1 caja 2
 
-# ==========================================
-# MÓDULO: 📈 RESUMEN CEO & PROYECCIONES (CORREGIDO)
-# ==========================================
 if opcion_menu == "📈 Resumen Ceo & Proyecciones":
     st.markdown("<h2 style='color: #1A365D; font-family: serif;'>📈 Resumen Ceo & Modelos de Proyección</h2>", unsafe_allow_html=True)
 
@@ -309,139 +306,223 @@ if opcion_menu == "📈 Resumen Ceo & Proyecciones":
         else:
             return f"Q {valor:,.2f}"
 
-    # --- 2. CONFIGURACIÓN DE FILTROS POR DEFECTO ---
+    # --- 2. CONFIGURACIÓN DE FILTROS Y SLIDER DE PROYECCIÓN ---
     fecha_actual = pd.Timestamp.now()
     ano_actual_str = str(fecha_actual.year)
-
+    
     lista_tiendas = ["Todas las tiendas"] + sorted([str(x) for x in df['NOMBRE TIENDA'].unique() if pd.notna(x)])
     lista_anos = ["Todos los años"] + sorted([str(x) for x in df['AÑO'].unique() if x != 0])
     lista_meses = ["Todos los meses"] + sorted([str(x) for x in df['MES'].unique() if pd.notna(x)], key=lambda m: orden_meses.get(m.upper(), 99))
 
-    c1, c2, c3 = st.columns(3)
-    with c1: 
+    c1, c2, c3, c4 = st.columns([1.2, 1, 1, 1.3])
+    with c1:
         t_sel = st.selectbox("Tienda Destino", options=lista_tiendas, key="p_tienda")
-    with c2: 
+    with c2:
         idx_ano = lista_anos.index(ano_actual_str) if ano_actual_str in lista_anos else 0
         a_sel = st.selectbox("Año Fiscal", options=lista_anos, index=idx_ano, key="p_ano")
-    with c3: 
-        # CORRECCIÓN: Por defecto ahora selecciona "Todos los meses"
+    with c3:
         idx_mes = lista_meses.index("Todos los meses") if "Todos los meses" in lista_meses else 0
         m_sel = st.selectbox("Mes Operativo", options=lista_meses, index=idx_mes, key="p_mes")
+    with c4:
+        pct_crecimiento = st.slider(
+            "Meta Crecimiento (%)", 
+            min_value=-20, 
+            max_value=50, 
+            value=5, 
+            step=1,
+            format="%d%%",
+            key="p_slider_pct"
+        )
+
+    factor_proyeccion = 1 + (pct_crecimiento / 100.0)
 
     # Aplicación de filtros sobre el DataFrame
     df_proyecciones = df.copy()
-    if t_sel != "Todas las tiendas": 
+    if t_sel != "Todas las tiendas":
         df_proyecciones = df_proyecciones[df_proyecciones['NOMBRE TIENDA'] == t_sel]
-    if a_sel != "Todos los años": 
+    if a_sel != "Todos los años":
         df_proyecciones = df_proyecciones[df_proyecciones['AÑO'] == int(a_sel)]
-    if m_sel != "Todos los meses": 
+    if m_sel != "Todos los meses":
         df_proyecciones = df_proyecciones[df_proyecciones['MES'] == m_sel]
 
     if df_proyecciones.empty:
         st.warning("⚠️ No se encontraron registros de planta para los filtros seleccionados.")
         st.stop()
 
-    # --- 3. CÁLCULO DE MÉTRICAS Y PROYECCIÓN MENSUAL ---
-    # Agrupamos por mes histórico
-    df_mensual = df_proyecciones.groupby('MES')['VALOR-ENVIADO'].sum().reset_index()
-    df_mensual['ORDEN'] = df_mensual['MES'].str.upper().map(orden_meses)
-    df_mensual = df_mensual.sort_values(by='ORDEN').reset_index(drop=True)
-    
+     # --- 3. CÁLCULO DE MÉTRICAS Y LÓGICA COMBINADA DE PROYECCIÓN ---
+    # Agrupamos por AÑO y MES para que al elegir "Todos los años" NO se sumen meses de años distintos
+    df_mensual = df_proyecciones.groupby(['AÑO', 'MES'])['VALOR-ENVIADO'].sum().reset_index()
+    df_mensual['ORDEN_MES'] = df_mensual['MES'].str.upper().map(orden_meses)
+    df_mensual = df_mensual.sort_values(by=['AÑO', 'ORDEN_MES']).reset_index(drop=True)
+
+    # Etiqueta cronológica: si se ven varios años, muestra "ENERO 2025"; si es un solo año, muestra "ENERO"
+    varios_anos = df_mensual['AÑO'].nunique() > 1
+    df_mensual['ETIQUETA'] = df_mensual.apply(
+        lambda r: f"{r['MES'][:3].upper()} {int(r['AÑO'])}" if varios_anos else r['MES'].upper(),
+        axis=1
+    )
+
     monto_total_periodo = df_mensual['VALOR-ENVIADO'].sum()
     promedio_mensual = df_mensual['VALOR-ENVIADO'].mean() if not df_mensual.empty else 0
-    
-    # Determinar el último mes registrado para proyectar el siguiente
-    if not df_mensual.empty:
-        ultimo_mes_nombre = df_mensual.iloc[-2]['MES']
-        ultimo_idx = orden_meses.get(ultimo_mes_nombre.upper(), 6)
 
-        # idx_siguiente = (ultimo_idx % 12) + ((2*ultimo_idx < 12)+(1*ultimo_idx == 12))
-        
+    # Separar meses cerrados vs mes en curso
+    if len(df_mensual) >= 2:
+        fila_cerrada = df_mensual.iloc[-2]
+        fila_actual = df_mensual.iloc[-1]
+
+        mes_cerrado_nombre = fila_cerrada['MES'].upper()
+        ano_cerrado = int(fila_cerrada['AÑO'])
+        etiqueta_cerrada = fila_cerrada['ETIQUETA']
+        monto_mes_cerrado = fila_cerrada['VALOR-ENVIADO']
+
+        mes_objetivo_nombre = fila_actual['MES'].upper()
+        ano_objetivo = int(fila_actual['AÑO'])
+        etiqueta_objetivo = fila_actual['ETIQUETA']
+        monto_avance_actual = fila_actual['VALOR-ENVIADO']
+
+        meses_grafica = df_mensual['ETIQUETA'].iloc[:-1].tolist()
+        valores_reales = df_mensual['VALOR-ENVIADO'].iloc[:-1].tolist()
+
+    elif len(df_mensual) == 1:
+        fila_cerrada = df_mensual.iloc[-1]
+        mes_cerrado_nombre = fila_cerrada['MES'].upper()
+        ano_cerrado = int(fila_cerrada['AÑO'])
+        etiqueta_cerrada = fila_cerrada['ETIQUETA']
+        monto_mes_cerrado = fila_cerrada['VALOR-ENVIADO']
+
+        ultimo_idx = orden_meses.get(mes_cerrado_nombre, 1)
         idx_siguiente = (ultimo_idx % 12) + 1
-              
-        mes_siguiente_nombre = [k for k, v in orden_meses.items() if v == idx_siguiente][0]
-        
-        monto_ultimo_mes = df_mensual.iloc[-2]['VALOR-ENVIADO']
-       
-        monto_proyectado_mes_siguiente = monto_ultimo_mes * 1.05
-    else:
-        mes_siguiente_nombre = "SIGUIENTE"
-        monto_ultimo_mes = 0
-        monto_proyectado_mes_siguiente = 0
+        mes_objetivo_nombre = [k for k, v in orden_meses.items() if v == idx_siguiente][0]
+        ano_objetivo = ano_cerrado + 1 if ultimo_idx == 12 else ano_cerrado
+        etiqueta_objetivo = f"{mes_objetivo_nombre[:3]} {ano_objetivo}" if varios_anos else mes_objetivo_nombre
 
-    # --- 4. FILA DE TARJETAS EJECUTIVAS PREMIUM (CON FORMATO Q, M, K) ---
+        monto_avance_actual = 0
+        meses_grafica = df_mensual['ETIQUETA'].tolist()
+        valores_reales = df_mensual['VALOR-ENVIADO'].tolist()
+    else:
+        mes_cerrado_nombre = "N/A"
+        ano_cerrado = fecha_actual.year
+        etiqueta_cerrada = "N/A"
+        mes_objetivo_nombre = "SIGUIENTE"
+        ano_objetivo = fecha_actual.year
+        etiqueta_objetivo = "SIGUIENTE"
+        monto_mes_cerrado = 0
+        monto_avance_actual = 0
+        meses_grafica = []
+        valores_reales = []
+
+    # Lógica combinada: Busca siempre el mismo mes del año anterior al mes objetivo (funciona incluso en "Todos los años")
+    base_calculo = monto_mes_cerrado
+    origen_base = f"vs {mes_cerrado_nombre} {ano_cerrado}"
+
+    anio_anterior_objetivo = ano_objetivo - 1
+    df_base_ant = df[df['AÑO'] == anio_anterior_objetivo]
+    if t_sel != "Todas las tiendas":
+        df_base_ant = df_base_ant[df_base_ant['NOMBRE TIENDA'] == t_sel]
+
+    venta_anio_ant = df_base_ant[df_base_ant['MES'].str.upper() == mes_objetivo_nombre]['VALOR-ENVIADO'].sum()
+
+    if venta_anio_ant > 0:
+        base_calculo = venta_anio_ant
+        origen_base = f"vs {mes_objetivo_nombre} {anio_anterior_objetivo}"
+
+    monto_proyectado = base_calculo * factor_proyeccion
+    pct_avance_meta = (monto_avance_actual / monto_proyectado * 100) if monto_proyectado > 0 else 0
+
+    # --- 4. FILA DE TARJETAS EJECUTIVAS PREMIUM ---
     k1, k2, k3 = st.columns(3)
     with k1:
         st.metric(
-            label=f"Acumulado Real Seleccionado", 
-            value=formatear_quetzales(monto_total_periodo), 
-            delta=f"{df_mensual['MES'].nunique()} meses evaluados"
+            label="Acumulado Real Seleccionado",
+            value=formatear_quetzales(monto_total_periodo),
+            delta=f"{len(df_mensual)} meses evaluados"
         )
     with k2:
         st.metric(
-            label=f"Cierre Último Mes ({ultimo_mes_nombre if 'ultimo_mes_nombre' in locals() else 'N/A'})", 
-            value=formatear_quetzales(monto_ultimo_mes), 
-            delta=f"Promedio mensual: {formatear_quetzales(promedio_mensual)}",
+            label=f"Cierre Último Mes ({etiqueta_cerrada})",
+            value=formatear_quetzales(monto_mes_cerrado),
+            delta=f"Promedio: {formatear_quetzales(promedio_mensual)}",
             delta_color="normal"
         )
     with k3:
-        st.metric(
-            label=f"🔮 Proyección Objetivo ({mes_siguiente_nombre})", 
-            value=formatear_quetzales(monto_proyectado_mes_siguiente), 
-            delta="Objetivo de crecimiento: +5.0% vs Cierre",
-            delta_color="inverse"
-        )
+        signo = "+" if pct_crecimiento >= 0 else ""
+        color_badge = "#09AB3B" if pct_crecimiento >= 0 else "#FF2B2B"
+        bg_badge = "rgba(9, 171, 59, 0.1)" if pct_crecimiento >= 0 else "rgba(255, 43, 43, 0.1)"
+        flecha = "↑" if pct_crecimiento >= 0 else "↓"
+
+        # Tarjeta personalizada en 2 líneas para que el mes y año de comparación nunca se corten
+        st.markdown(f"""
+        <div style="padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(49, 51, 63, 0.2); background-color: transparent;">
+            <div style="font-size: 14px; color: inherit; opacity: 0.85; margin-bottom: 4px;">
+                🔮 Proyección {mes_objetivo_nombre} {ano_objetivo} ({signo}{pct_crecimiento}%)
+            </div>
+            <div style="font-size: 32px; font-weight: 700; line-height: 1.15; margin-bottom: 6px;">
+                {formatear_quetzales(monto_proyectado)}
+            </div>
+            <div style="display: inline-block; padding: 3px 8px; border-radius: 6px; background-color: {bg_badge}; color: {color_badge}; font-size: 12px; font-weight: 600; line-height: 1.35;">
+                {flecha} Base: {formatear_quetzales(base_calculo)}<br>
+                <span style="font-weight: 500;">({origen_base})</span>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # --- 5. 📈 GRÁFICA DE TENDENCIA MENSUAL CON PROYECCIÓN ---
-    st.markdown(f"### 📊 Tendencia Histórica Mensual y Proyección {mes_siguiente_nombre}")
-    
-    # Construcción de la matriz de datos para el gráfico
-    meses_grafica = df_mensual['MES'].tolist()
-    valores_reales = df_mensual['VALOR-ENVIADO'].tolist()
-    
-    # Añadimos el mes siguiente a la línea de tiempo de la gráfica
-    meses_totales = meses_grafica + [mes_siguiente_nombre]
-    
+    # --- 5. 📈 GRÁFICA DE TENDENCIA, PROYECCIÓN Y AVANCE REAL ---
+    st.markdown(f"### 📊 Tendencia Histórica, Proyección y Avance {mes_objetivo_nombre} {ano_objetivo}")
+
     fig_proyecciones = go.Figure()
 
-    # Histórico real
+    # 1) Línea azul: Histórico real separado cronológicamente hasta el último mes cerrado
     fig_proyecciones.add_trace(go.Scatter(
-        x=meses_grafica, 
+        x=meses_grafica,
         y=valores_reales,
-        mode='lines+markers', 
-        name='Histórico Real',
+        mode='lines+markers',
+        name='Histórico Cerrado',
         line=dict(color='#1A365D', width=4),
-        hovertemplate='Mes: %{x}<br>Real: Q %{y:,.2f}'
+        marker=dict(size=7),
+        hovertemplate='Periodo: %{x}<br>Cierre Real: Q %{y:,.2f}<extra></extra>'
     ))
 
-    # Proyección intermensual (conecta el último punto real con la meta del mes siguiente)
-    x_proy = [meses_grafica[-1], mes_siguiente_nombre] if len(meses_grafica) > 0 else [mes_siguiente_nombre]
-    y_proy = [valores_reales[-1], monto_proyectado_mes_siguiente] if len(valores_reales) > 0 else [monto_proyectado_mes_siguiente]
-    
-    fig_proyecciones.add_trace(go.Scatter(
-        x=x_proy, 
-        y=y_proy,
-        mode='lines+markers', 
-        name=f'🔮 Proyección {mes_siguiente_nombre}',
-        line=dict(color='#C29B68', width=3, dash='dash'),
-        marker=dict(size=10, symbol='diamond'),
-        hovertemplate='Mes: %{x}<br>Proyección: Q %{y:,.2f}'
-    ))
+    # 2) Línea dorada punteada: Proyección desde el último cierre hasta la meta del mes en curso
+    if len(meses_grafica) > 0:
+        x_proy = [meses_grafica[-1], etiqueta_objetivo]
+        y_proy = [valores_reales[-1], monto_proyectado]
 
-    # Estilos del layout gráfico
+        fig_proyecciones.add_trace(go.Scatter(
+            x=x_proy,
+            y=y_proy,
+            mode='lines+markers',
+            name=f'🔮 Meta {etiqueta_objetivo} ({signo}{pct_crecimiento}%)',
+            line=dict(color='#C29B68', width=3, dash='dash'),
+            marker=dict(size=10, symbol='diamond'),
+            hovertemplate='Periodo: %{x}<br>Meta Proyectada: Q %{y:,.2f}<extra></extra>'
+        ))
+
+    # 3) Barra verde: Avance real acumulado en el mes en curso
+    if monto_avance_actual > 0:
+        fig_proyecciones.add_trace(go.Bar(
+            x=[etiqueta_objetivo],
+            y=[monto_avance_actual],
+            name=f'✅ Avance Real {etiqueta_objetivo} ({pct_avance_meta:.1f}% de meta)',
+            marker_color='rgba(46, 139, 87, 0.75)',
+            width=0.35,
+            hovertemplate=f'Periodo: %{{x}}<br>Avance Actual: Q %{{y:,.2f}}<br>Cumplimiento: {pct_avance_meta:.1f}%<extra></extra>'
+        ))
+
+    # Estilos del layout gráfico (con bloqueo táctil para celular)
     fig_proyecciones.update_layout(
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
         margin=dict(l=20, r=20, t=40, b=20),
         plot_bgcolor='rgba(0,0,0,0)',
         paper_bgcolor='rgba(0,0,0,0)',
-        xaxis=dict(title="Meses del Ejercicio", gridcolor='#EAE6DF'),
-        yaxis=dict(title="Monto Facturado (Q)", gridcolor='#EAE6DF')
+        xaxis=dict(title="Periodo Cronológico", gridcolor='#EAE6DF', fixedrange=True),
+        yaxis=dict(title="Monto Facturado (Q)", gridcolor='#EAE6DF', fixedrange=True)
     )
-    
-    st.plotly_chart(fig_proyecciones, use_container_width=True)
+
+    st.plotly_chart(fig_proyecciones, use_container_width=True, config={'displayModeBar': False})
+
 
     # fin caja 2 parte 2
 
