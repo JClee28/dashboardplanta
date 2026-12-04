@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.04:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.05:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
