@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.05:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.06:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
@@ -192,60 +192,95 @@ def obtener_filtros(key_pref):
     if f != "Todas las familias": sub_df = sub_df[sub_df['FAMILIA'] == f]
     return sub_df
 
+# caja de grafica de resumen ceo diario    
+
 if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
     st.title("📊 Resumen Ceo Diario")
     df_f = obtener_filtros("diario")
     st.markdown("---")
+    
     col1, col2, col3 = st.columns(3)
     col1.metric("Total Requerido", f"Q{df_f['VALOR'].sum():,.2f}")
     col2.metric("Total Enviado", f"Q{df_f['VALOR-ENVIADO'].sum():,.2f}")
     col3.metric("Fill Rate %", f"{(df_f['VALOR-ENVIADO'].sum() / df_f['VALOR'].sum() * 100 if df_f['VALOR'].sum() > 0 else 0):.2f}%")
     
-    df_d = df_f.groupby('NODIA').agg({'VALOR-ENVIADO':'sum', 'VALOR':'sum'}).reset_index()
+    # --- 1. LÓGICA DINÁMICA: POR MES (si hay varios meses) O POR DÍA (si es 1 solo mes) ---
+    meses_unicos = df_f['MES'].dropna().unique()
+    anos_unicos = df_f['AÑO'].dropna().unique()
     
+    if len(meses_unicos) > 1:
+        # Vista MENSUAL (cuando está en "Todos los meses" o "Todos los años")
+        df_d = df_f.groupby(['AÑO', 'MES']).agg({'VALOR-ENVIADO': 'sum', 'VALOR': 'sum'}).reset_index()
+        df_d['ORDEN_MES'] = df_d['MES'].str.upper().map(orden_meses)
+        df_d = df_d.sort_values(by=['AÑO', 'ORDEN_MES']).reset_index(drop=True)
+        
+        varios_anos = len(anos_unicos) > 1
+        df_d['EJE_X'] = df_d.apply(
+            lambda r: f"{r['MES'][:3].upper()} {int(r['AÑO'])}" if varios_anos else r['MES'].upper(),
+            axis=1
+        )
+        titulo_eje_x = "Periodo Mensual"
+        etiqueta_hover_x = "Mes"
+    else:
+        # Vista DIARIA (cuando se filtra un solo mes específico)
+        df_d = df_f.groupby('NODIA').agg({'VALOR-ENVIADO': 'sum', 'VALOR': 'sum'}).reset_index()
+        df_d = df_d.sort_values(by='NODIA').reset_index(drop=True)
+        df_d['EJE_X'] = df_d['NODIA']
+        titulo_eje_x = "Día del Mes"
+        etiqueta_hover_x = "Día"
+
     # Valores en miles (K) exactos para las gráficas
     df_d['ENVIADO_K'] = df_d['VALOR-ENVIADO'] / 1000
     df_d['REQUERIDO_K'] = df_d['VALOR'] / 1000
     
-    # Cálculo exacto de la tasa de cumplimiento diaria
+    # Cálculo exacto de la tasa de cumplimiento
     df_d['FR_PORCENTAJE'] = (df_d['VALOR-ENVIADO'] / df_d['VALOR'] * 100).fillna(0)
     
-    # NUEVO: Lógica de colores dinámicos para la alerta visual (< 80%)
-    # Si baja de 80% se pinta de Rojo (#FF4B4B), si es igual o mayor se queda en Naranja (#FFA500)
+    # Alerta visual dinámica (< 80% en rojo, >= 80% en naranja)
     colores_fr = ['#FF4B4B' if x < 80.0 else '#FFA500' for x in df_d['FR_PORCENTAJE']]
     
     fig = go.Figure()
     
-    # MODIFICACIÓN: Se añade customdata para inyectar el 'Valor Requerido' en el cuadro flotante de la barra
+    # Barras de Enviado (con Requerido en el tooltip)
     fig.add_trace(go.Bar(
-        x=df_d['NODIA'], 
+        x=df_d['EJE_X'], 
         y=df_d['ENVIADO_K'], 
-        name="", 
+        name="Enviado (Q)", 
         marker_color='#1f77b4',
         customdata=df_d['REQUERIDO_K'],
-        hovertemplate="<b>Requerido:</b> Q%{customdata:,.1f}k<br><b>Enviado:</b> Q%{y:,.1f}k"
+        hovertemplate=f"<b>{etiqueta_hover_x}:</b> %{{x}}<br><b>Requerido:</b> Q%{{customdata:,.1f}}k<br><b>Enviado:</b> Q%{{y:,.1f}}k<extra></extra>"
     ))
     
-    # MODIFICACIÓN: Trazado de línea con marcadores dinámicos que cambian a rojo si bajan de 80%
+    # Línea de Fill Rate %
     fig.add_trace(go.Scatter(
-        x=df_d['NODIA'], 
+        x=df_d['EJE_X'], 
         y=df_d['FR_PORCENTAJE'], 
         name="FR %", 
         yaxis="y2", 
         mode="lines+markers", 
         line=dict(color="#FFA500", width=3),
         marker=dict(color=colores_fr, size=9, symbol="circle", line=dict(width=1, color="white")),
-        hovertemplate="<b>FR %:</b> %{y:.1f}%"
+        hovertemplate="<b>FR %:</b> %{y:.1f}%<extra></extra>"
     ))
     
+    # Layout con bloqueo táctil en los 3 ejes (xaxis, yaxis, yaxis2) y en la leyenda
+ # Determina si el eje X debe ir de 1 en 1 (solo en vista diaria)
+    paso_eje_x = 1 if len(meses_unicos) <= 1 else None
+
     fig.update_layout(
-        yaxis=dict(title="Q (en miles)", tickformat=",.0f", ticksuffix="k"), 
-        yaxis2=dict(title="%", overlaying="y", side="right", tickformat=".1f", range=[0, 105]), 
-        legend=dict(x=0, y=1.1, orientation="h"), 
-        hovermode="x unified"
+        xaxis=dict(
+            title=titulo_eje_x, 
+            fixedrange=True,
+            dtick=paso_eje_x  # <--- Muestra 1, 2, 3, 4... todos los días sin saltos
+        ),
+        yaxis=dict(title="Q (en miles)", tickformat=",.0f", ticksuffix="k", fixedrange=True), 
+        yaxis2=dict(title="%", overlaying="y", side="right", tickformat=".1f", range=[0, 105], fixedrange=True), 
+        legend=dict(x=0, y=1.1, orientation="h", itemclick=False, itemdoubleclick=False), 
+        hovermode="x unified",
+        margin=dict(l=20, r=20, t=40, b=20)
     )
     
-    # NUEVO: Añadimos una línea de referencia horizontal roja discontinua en el 80% en el eje derecho (y2)
+    # Línea de referencia horizontal roja en el 80%
     fig.add_shape(
         type="line",
         xref="paper", yref="y2",
@@ -253,7 +288,7 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
         line=dict(color="#FF4B4B", width=2, dash="dash")
     )
     
-    # NUEVO: Añadimos una etiqueta de texto sobre la línea de referencia del 80%
+    # Etiqueta de texto (80%)
     fig.add_annotation(
         xref="paper", yref="y2",
         x=0.98, y=82,
@@ -262,15 +297,27 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
         font=dict(color="#FF4B4B", size=10, family="Arial Black")
     )
     
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False})
     
-    st.plotly_chart(px.pie(df_f.groupby('FAMILIA')['VALOR-ENVIADO'].sum().reset_index(), values='VALOR-ENVIADO', names='FAMILIA', hole=0.4, title="🍕 Por Familia"), use_container_width=True)
+    # --- 2. GRÁFICA DE PASTEL POR FAMILIA (CON BLOQUEO DE LEYENDA Y BARRA) ---
+    fig_pie = px.pie(
+        df_f.groupby('FAMILIA')['VALOR-ENVIADO'].sum().reset_index(), 
+        values='VALOR-ENVIADO', 
+        names='FAMILIA', 
+        hole=0.4, 
+        title="🍕 Por Familia"
+    )
+    fig_pie.update_layout(legend=dict(itemclick=False, itemdoubleclick=False))
+    st.plotly_chart(fig_pie, use_container_width=True, config={'displayModeBar': False})
     
+    # --- 3. GRÁFICA HORIZONTAL POR TIENDA (CON BLOQUEO TÁCTIL) ---
     df_t = df_f.groupby('NOMBRE TIENDA')['VALOR-ENVIADO'].sum().reset_index().sort_values(by='VALOR-ENVIADO')
     top = st.radio("Mostrar:", ["Top 10 Tiendas", "Top 20 Tiendas", "Todas"], index=1, horizontal=True)
     df_g = df_t.tail(10) if top == "Top 10 Tiendas" else (df_t.tail(20) if top == "Top 20 Tiendas" else df_t)
     
     df_g['ENVIADO_TIENDA_K'] = df_g['VALOR-ENVIADO'] / 1000
+
+# Grafica por tienda
     
     fig_t = px.bar(
         df_g, 
@@ -279,16 +326,25 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
         orientation='h', 
         color='VALOR-ENVIADO', 
         color_continuous_scale='Blues', 
-        text_auto=',.1f', 
+        text_auto=',.1f',
+        custom_data=['VALOR-ENVIADO'],  # <--- Pasa el monto exacto al tooltip
         title="🏪 Por Tienda (Valores en Miles K)"
     )
     
+    # Formatea el cuadro flotante con nombre de tienda, valor en K y valor exacto con comas
+    fig_t.update_traces(
+        hovertemplate="<b>Tienda:</b> %{y}<br><b>Enviado (K):</b> Q%{x:,.1f}k<br><b>Valor Enviado:</b> Q%{customdata[0]:,.2f}<extra></extra>"
+    )
+    
     fig_t.update_layout(
-        xaxis=dict(tickformat=",.0f", ticksuffix="k"), 
+        xaxis=dict(tickformat=",.0f", ticksuffix="k", fixedrange=True), 
+        yaxis=dict(fixedrange=True),
         height=300+(len(df_g)*20), 
         coloraxis_showscale=False
     )
-    st.plotly_chart(fig_t, use_container_width=True)
+    st.plotly_chart(fig_t, use_container_width=True, config={'displayModeBar': False})
+
+# fin de grafica  resumen ceo diario 
 
 
 
