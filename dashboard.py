@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.06:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.08:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
@@ -583,9 +583,11 @@ if opcion_menu == "📈 Resumen Ceo & Proyecciones":
 
     # fin caja 2 parte 2
 
+# inicio grafica TOP MARGEN REAL    
+
 
 # ==========================================
-# MÓDULO: 💰 TOP MARGEN REAL (ACTUALIZADO)
+# MÓDULO: 💰 TOP MARGEN REAL (BLINDADO MÓVIL)
 # ==========================================
 if opcion_menu == "💰 Top Margen Real":
     st.markdown("<h2 style='color: #1A365D; font-family: serif;'>💰 Análisis de Rentabilidad y Top Margen Real</h2>", unsafe_allow_html=True)
@@ -652,17 +654,32 @@ if opcion_menu == "💰 Top Margen Real":
 
     with g1:
         st.markdown("### 🏆 Top 10 Familias por Margen Neto (Q)")
-        df_fam_margen = df_margen.groupby('FAMILIA')['RETORNO-NETO'].sum().reset_index()
+        df_fam_margen = df_margen.groupby('FAMILIA').agg({'RETORNO-NETO': 'sum', 'VALOR-ENVIADO': 'sum'}).reset_index()
+        df_fam_margen['PCT_MARGEN'] = (df_fam_margen['RETORNO-NETO'] / df_fam_margen['VALOR-ENVIADO'] * 100).fillna(0)
         df_fam_margen = df_fam_margen.sort_values(by='RETORNO-NETO', ascending=True).tail(10)
         
         fig_fam = px.bar(
-            df_fam_margen, x='RETORNO-NETO', y='FAMILIA', orientation='h',
+            df_fam_margen, 
+            x='RETORNO-NETO', 
+            y='FAMILIA', 
+            orientation='h',
             color_discrete_sequence=['#1A365D'],
+            custom_data=['PCT_MARGEN'],
             labels={'RETORNO-NETO': 'Margen Neto (Q)', 'FAMILIA': 'Familia'}
         )
-        fig_fam.update_traces(marker_line_color='#C29B68', marker_line_width=1, hovertemplate='Familia: %{y}<br>Margen: Q %{x:,.2f}')
-        fig_fam.update_layout(margin=dict(l=20, r=20, t=20, b=20), plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', xaxis=dict(gridcolor='#EAE6DF'))
-        st.plotly_chart(fig_fam, use_container_width=True)
+        fig_fam.update_traces(
+            marker_line_color='#C29B68', 
+            marker_line_width=1, 
+            hovertemplate='<b>Familia:</b> %{y}<br><b>Margen:</b> Q %{x:,.2f}<br><b>Rentabilidad:</b> %{customdata[0]:.1f}%<extra></extra>'
+        )
+        fig_fam.update_layout(
+            margin=dict(l=20, r=20, t=20, b=20), 
+            plot_bgcolor='rgba(0,0,0,0)', 
+            paper_bgcolor='rgba(0,0,0,0)', 
+            xaxis=dict(gridcolor='#EAE6DF', tickformat=",.0f", fixedrange=True),
+            yaxis=dict(fixedrange=True)
+        )
+        st.plotly_chart(fig_fam, use_container_width=True, config={'displayModeBar': False})
 
     with g2:
         st.markdown("### 📉 Distribución de Rentabilidad Operativa por Grupo")
@@ -670,19 +687,43 @@ if opcion_menu == "💰 Top Margen Real":
         df_grupo_margen = df_grupo_margen.sort_values(by='RETORNO-NETO', ascending=False).head(15)
 
         fig_scat = go.Figure()
-        fig_scat.add_trace(go.Bar(x=df_grupo_margen['GRUPO'], y=df_grupo_margen['VALOR-ENVIADO'], name='Valor Enviado', marker_color='#1A365D'))
-        fig_scat.add_trace(go.Bar(x=df_grupo_margen['GRUPO'], y=df_grupo_margen['RETORNO-NETO'], name='Margen Real', marker_color='#C29B68'))
+        fig_scat.add_trace(go.Bar(
+            x=df_grupo_margen['GRUPO'], 
+            y=df_grupo_margen['VALOR-ENVIADO'], 
+            name='Valor Enviado', 
+            marker_color='#1A365D',
+            hovertemplate='<b>Enviado:</b> Q %{y:,.2f}<extra></extra>'
+        ))
+        fig_scat.add_trace(go.Bar(
+            x=df_grupo_margen['GRUPO'], 
+            y=df_grupo_margen['RETORNO-NETO'], 
+            name='Margen Real', 
+            marker_color='#C29B68',
+            hovertemplate='<b>Margen Real:</b> Q %{y:,.2f}<extra></extra>'
+        ))
         fig_scat.update_layout(
-            barmode='group', legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            margin=dict(l=20, r=20, t=20, b=20), plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
-            yaxis=dict(gridcolor='#EAE6DF'), xaxis=dict(tickangle=45)
+            barmode='group', 
+            hovermode="x unified",
+            legend=dict(
+                orientation="h", 
+                yanchor="bottom", 
+                y=1.02, 
+                xanchor="left", 
+                x=0,
+                itemclick=False,
+                itemdoubleclick=False
+            ),
+            margin=dict(l=20, r=20, t=20, b=20), 
+            plot_bgcolor='rgba(0,0,0,0)', 
+            paper_bgcolor='rgba(0,0,0,0)',
+            yaxis=dict(gridcolor='#EAE6DF', tickformat=",.0f", fixedrange=True), 
+            xaxis=dict(tickangle=45, fixedrange=True)
         )
-        st.plotly_chart(fig_scat, use_container_width=True)
+        st.plotly_chart(fig_scat, use_container_width=True, config={'displayModeBar': False})
 
     # --- 6. FILA INFERIOR NUEVA: GRÁFICO DE TIENDAS CON SELECTOR DE RANGO DENTRO DE LA PÁGINA ---
     st.markdown("<hr style='border: 0.5px solid #EAE6DF;'>", unsafe_allow_html=True)
     
-    # Encabezado con el selector dinámico al lado usando columnas
     c_tit, c_opt = st.columns([2, 1])
     with c_tit:
         st.markdown("### 🏪 Rendimiento de Margen Neto por Tienda Destino")
@@ -694,27 +735,39 @@ if opcion_menu == "💰 Top Margen Real":
             key="opt_top_tiendas"
         )
 
-    # Procesamiento dinámico del Top de Tiendas según la opción elegida
-    df_tiendas_margen = df_margen.groupby('NOMBRE TIENDA')['RETORNO-NETO'].sum().reset_index()
+    df_tiendas_margen = df_margen.groupby('NOMBRE TIENDA').agg({'RETORNO-NETO': 'sum', 'VALOR-ENVIADO': 'sum'}).reset_index()
+    df_tiendas_margen['PCT_MARGEN'] = (df_tiendas_margen['RETORNO-NETO'] / df_tiendas_margen['VALOR-ENVIADO'] * 100).fillna(0)
     
     if top_tiendas_opcion == "Top 10 mejores":
         df_tiendas_margen = df_tiendas_margen.sort_values(by='RETORNO-NETO', ascending=True).tail(10)
     elif top_tiendas_opcion == "Top 20 mejores":
         df_tiendas_margen = df_tiendas_margen.sort_values(by='RETORNO-NETO', ascending=True).tail(20)
-    else: # Todas las tiendas
+    else:
         df_tiendas_margen = df_tiendas_margen.sort_values(by='RETORNO-NETO', ascending=True)
 
     fig_tiendas = px.bar(
-        df_tiendas_margen, x='RETORNO-NETO', y='NOMBRE TIENDA', orientation='h',
-        color_discrete_sequence=['#C29B68'], # Dorado elegante para diferenciarlo de familias
+        df_tiendas_margen, 
+        x='RETORNO-NETO', 
+        y='NOMBRE TIENDA', 
+        orientation='h',
+        color_discrete_sequence=['#C29B68'],
+        custom_data=['PCT_MARGEN'],
         labels={'RETORNO-NETO': 'Margen Neto (Q)', 'NOMBRE TIENDA': 'Tienda'}
     )
-    fig_tiendas.update_traces(marker_line_color='#1A365D', marker_line_width=1, hovertemplate='Tienda: %{y}<br>Margen: Q %{x:,.2f}')
-    fig_tiendas.update_layout(
-        margin=dict(l=20, r=20, t=10, b=20), plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
-        xaxis=dict(gridcolor='#EAE6DF'), yaxis=dict(dtick=1)
+    fig_tiendas.update_traces(
+        marker_line_color='#1A365D', 
+        marker_line_width=1, 
+        hovertemplate='<b>Tienda:</b> %{y}<br><b>Margen:</b> Q %{x:,.2f}<br><b>Rentabilidad:</b> %{customdata[0]:.1f}%<extra></extra>'
     )
-    st.plotly_chart(fig_tiendas, use_container_width=True)
+    fig_tiendas.update_layout(
+        margin=dict(l=20, r=20, t=10, b=20), 
+        plot_bgcolor='rgba(0,0,0,0)', 
+        paper_bgcolor='rgba(0,0,0,0)',
+        height=max(320, len(df_tiendas_margen) * 28),
+        xaxis=dict(gridcolor='#EAE6DF', tickformat=",.0f", fixedrange=True), 
+        yaxis=dict(dtick=1, fixedrange=True)
+    )
+    st.plotly_chart(fig_tiendas, use_container_width=True, config={'displayModeBar': False})
 
     # --- 7. TABLA AUDITORÍA SKUS INFERIOR ---
     st.markdown("### 🔍 Auditoría de Margen Real por Descripción de Producto")
@@ -731,8 +784,12 @@ if opcion_menu == "💰 Top Margen Real":
         use_container_width=True, hide_index=True
     )
 
+# fin grafica top margen real
+
+# inicio POR TIENDAS & DIAS
+
 # ==========================================
-# MÓDULO: 🏪 POR TIENDA & DIAS
+# MÓDULO: 🏪 POR TIENDA & DIAS (BLINDADO MÓVIL)
 # ==========================================
 if opcion_menu == "🏪 Por Tienda & Dias":
     st.markdown("<h2 style='color: #1A365D; font-family: serif;'>🏪 Análisis Operativo por Tiendas y Días de Despacho</h2>", unsafe_allow_html=True)
@@ -777,18 +834,63 @@ if opcion_menu == "🏪 Por Tienda & Dias":
         st.warning("⚠️ No se encontraron registros para los filtros seleccionados.")
         st.stop()
 
+    
+
     # --- 3. PROCESAMIENTO DE DÍAS DE LA SEMANA ---
-    # Convertimos la columna FECHA para extraer el día de la semana si no viene calculado
     if 'FECHA' in df_td.columns:
         df_td['FECHA_DT'] = pd.to_datetime(df_td['FECHA'], errors='coerce')
-        # Diccionario para mapear el nombre del día en español
         dias_semana_map = {0: 'Lunes', 1: 'Martes', 2: 'Miércoles', 3: 'Jueves', 4: 'Viernes', 5: 'Sábado', 6: 'Domingo'}
         df_td['DIA_SEMANA'] = df_td['FECHA_DT'].dt.dayofweek.map(dias_semana_map)
     else:
         df_td['DIA_SEMANA'] = "No Especificado"
 
-    # Orden lógico para la visualización semanal
     orden_dias_semana = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+
+
+
+    # --- TARJETAS EJECUTIVAS DE LOGÍSTICA Y DESPACHO ---
+    total_enviado_td = df_td['VALOR-ENVIADO'].sum()
+    tiendas_activas = df_td['NOMBRE TIENDA'].nunique()
+        
+    # Cálculo de promedio por día operado
+    dias_operados = df_td['FECHA_DT'].dt.date.nunique() if 'FECHA_DT' in df_td.columns else 1
+    dias_operados = max(1, dias_operados)
+    promedio_diario_td = total_enviado_td / dias_operados
+    
+    # Cálculo del día de la semana con mayor volumen
+    resumen_sem_kpi = df_td.groupby('DIA_SEMANA')['VALOR-ENVIADO'].sum()
+    if not resumen_sem_kpi.empty:
+            dia_pico_nombre = resumen_sem_kpi.idxmax()
+            dia_pico_monto = resumen_sem_kpi.max()
+    else:
+            dia_pico_nombre = "N/A"
+            dia_pico_monto = 0
+    
+    k1, k2, k3 = st.columns(3)
+    with k1:
+            st.metric(
+                label="Total Enviado Seleccionado",
+                value=formatear_quetzales(total_enviado_td),
+                delta=f"{tiendas_activas} tiendas con despacho"
+            )
+    with k2:
+            st.metric(
+                label="Promedio por Día Operado",
+                value=formatear_quetzales(promedio_diario_td),
+                delta=f"{dias_operados} días activos evaluados",
+                delta_color="normal"
+            )
+    with k3:
+            st.metric(
+                label=f"Día Pico ({dia_pico_nombre})",
+                value=formatear_quetzales(dia_pico_monto),
+                delta="Mayor volumen semanal",
+                delta_color="normal"
+            )
+    
+    st.markdown("<br>", unsafe_allow_html=True)
+
+
 
     # --- 4. GRÁFICOS DE ALTA DENSIDAD OPERATIVA ---
     g1, g2 = st.columns(2)
@@ -802,31 +904,35 @@ if opcion_menu == "🏪 Por Tienda & Dias":
         df_semana = df_semana.sort_values('DIA_SEMANA')
 
         fig_sem = px.bar(
-            df_semana, x='DIA_SEMANA', y='VALOR-ENVIADO',
+            df_semana, 
+            x='DIA_SEMANA', 
+            y='VALOR-ENVIADO',
             color_discrete_sequence=['#1A365D'],
             labels={'VALOR-ENVIADO': 'Total Enviado (Q)', 'DIA_SEMANA': 'Día de la Semana'}
         )
-        fig_sem.update_traces(marker_line_color='#C29B68', marker_line_width=1, hovertemplate='%{x}<br>Enviado: Q %{y:,.2f}')
-        fig_sem.update_layout(margin=dict(l=20, r=20, t=20, b=20), plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', yaxis=dict(gridcolor='#EAE6DF'))
-        st.plotly_chart(fig_sem, use_container_width=True)
+        fig_sem.update_traces(
+            marker_line_color='#C29B68', 
+            marker_line_width=1, 
+            hovertemplate='<b>Día:</b> %{x}<br><b>Enviado:</b> Q %{y:,.2f}<extra></extra>'
+        )
+        fig_sem.update_layout(
+            margin=dict(l=20, r=20, t=20, b=20), 
+            plot_bgcolor='rgba(0,0,0,0)', 
+            paper_bgcolor='rgba(0,0,0,0)', 
+            xaxis=dict(fixedrange=True),
+            yaxis=dict(gridcolor='#EAE6DF', tickformat=",.0f", fixedrange=True)
+        )
+        st.plotly_chart(fig_sem, use_container_width=True, config={'displayModeBar': False})
 
     with g2:
         st.markdown("### 📊 Comportamiento de Envíos a lo largo del Mes")
         
-        # Clonamos el DataFrame filtrado para evitar advertencias de copia
         df_dia_calculado = df_td.copy()
-        
-        # Forzar que la columna FECHA sea de tipo datetime de forma correcta
         df_dia_calculado['FECHA_DT'] = pd.to_datetime(df_dia_calculado['FECHA'], errors='coerce')
-        
-        # REPARACIÓN: Extraemos el día real (1 al 31) directamente de la fecha válida
         df_dia_calculado['DIA_REAL'] = df_dia_calculado['FECHA_DT'].dt.day
-        
-        # Eliminamos cualquier registro que no tenga una fecha válida transaccional
         df_dia_calculado = df_dia_calculado[df_dia_calculado['DIA_REAL'].notna() & (df_dia_calculado['DIA_REAL'] > 0)]
         
         if not df_dia_calculado.empty:
-            # Agrupación por el día real calculado por el sistema
             df_dia_mes = df_dia_calculado.groupby('DIA_REAL')['VALOR-ENVIADO'].sum().reset_index()
             df_dia_mes = df_dia_mes.sort_values(by='DIA_REAL')
             
@@ -838,10 +944,9 @@ if opcion_menu == "🏪 Por Tienda & Dias":
                 name='Monto Despachado',
                 line=dict(color='#C29B68', width=3),
                 marker=dict(size=6, color='#1A365D'),
-                hovertemplate='Día %{x}<br>Enviado: Q %{y:,.2f}'
+                hovertemplate='<b>Día %{x}</b><br><b>Enviado:</b> Q %{y:,.2f}<extra></extra>'
             ))
             
-            # Ajustes visuales premium del eje de tiempo
             fig_dia_mes.update_layout(
                 margin=dict(l=20, r=20, t=20, b=20), 
                 plot_bgcolor='rgba(0,0,0,0)', 
@@ -849,38 +954,36 @@ if opcion_menu == "🏪 Por Tienda & Dias":
                 xaxis=dict(
                     title="Día del Mes", 
                     tickmode='linear', 
-                    dtick=2,             # Muestra marcas en el eje cada 2 días
-                    range=[1, 31],       # Obliga a mostrar la escala completa del mes
-                    gridcolor='#EAE6DF'
+                    dtick=1,             # Muestra todos los días de 1 en 1 sin saltos
+                    range=[0.5, 31.5],   # Margen limpio para que no se corten los puntos 1 y 31
+                    tickfont=dict(size=10),
+                    gridcolor='#EAE6DF',
+                    fixedrange=True      # Bloqueo táctil horizontal
                 ),
-                yaxis=dict(title="Monto (Q)", gridcolor='#EAE6DF'),
+                yaxis=dict(
+                    title="Monto (Q)", 
+                    gridcolor='#EAE6DF', 
+                    tickformat=",.0f",
+                    fixedrange=True      # Bloqueo táctil vertical
+                ),
                 hovermode="x unified"
             )
-            st.plotly_chart(fig_dia_mes, use_container_width=True)
+            st.plotly_chart(fig_dia_mes, use_container_width=True, config={'displayModeBar': False})
         else:
             st.info("ℹ️ Los registros seleccionados no contienen una columna de FECHA válida para graficar.")
 
-
-
-   # --- 5. MATRIZ DE CALOR / ANALÍTICA INTERNA REPARADA (DIAS 1-31) ---
+    # --- 5. MATRIZ DE CALOR / ANALÍTICA INTERNA REPARADA (DIAS 1-31) ---
     st.markdown("### 🗺️ Matriz de Distribución Logística: Tiendas vs Días del Mes (Top 15 Tiendas)")
     
-    # Clonamos el DataFrame filtrado para realizar la corrección de días sin alertas de copia
     df_pivot_rep = df_td.copy()
-    
-    # Aseguramos el tipado datetime y extraemos el día transaccional real de la fecha
     df_pivot_rep['FECHA_DT'] = pd.to_datetime(df_pivot_rep['FECHA'], errors='coerce')
     df_pivot_rep['DIA_REAL'] = df_pivot_rep['FECHA_DT'].dt.day
-    
-    # Filtramos para conservar únicamente los registros que tengan fechas válidas
     df_pivot_rep = df_pivot_rep[df_pivot_rep['DIA_REAL'].notna() & (df_pivot_rep['DIA_REAL'] > 0)]
     
     if not df_pivot_rep.empty:
-        # Filtrar por las top 15 tiendas con mayor volumen enviado para el orden visual
         top_15_tiendas = df_pivot_rep.groupby('NOMBRE TIENDA')['VALOR-ENVIADO'].sum().nlargest(15).index
         df_pivot_data = df_pivot_rep[df_pivot_rep['NOMBRE TIENDA'].isin(top_15_tiendas)]
         
-        # Crear la tabla pivote utilizando la columna corregida 'DIA_REAL'
         df_pivot = df_pivot_data.pivot_table(
             values='VALOR-ENVIADO', 
             index='NOMBRE TIENDA', 
@@ -888,34 +991,31 @@ if opcion_menu == "🏪 Por Tienda & Dias":
             aggfunc='sum'
         ).fillna(0)
         
-        # Renderizado premium con mapa de calor integrado (Matplotlib requerido en requirements.txt)
+        # Asegurar orden ascendente de días y orden por volumen total de tiendas
+        df_pivot = df_pivot.reindex(top_15_tiendas)
+        df_pivot.columns = [int(c) for c in df_pivot.columns]
+        df_pivot = df_pivot.reindex(sorted(df_pivot.columns), axis=1)
         
-        # --- FUNCIÓN DE FORMATEO COMPACTO PARA LA MATRIZ ---
         def formato_matriz(valor):
             if valor == 0:
-                return "-"  # Limpia la vista para días sin despachos
+                return "-"
             elif abs(valor) >= 1_000_000:
                 return f"{valor / 1_000_000:.1f}M"
             elif abs(valor) >= 1_000:
                 return f"{valor / 1_000:.0f}K"
             else:
-                return f"{valor:.0f}"
+                return f"{valor:,.0f}"
 
-        # Renderizado premium con formato de texto compacto y mapa de calor
         st.dataframe(
-            df_pivot.style.background_gradient(cmap='Blues').format(formato_matriz),
+            df_pivot.style.format(formato_matriz).background_gradient(cmap="Blues", axis=None),
             use_container_width=True
         )
-        
-        st.caption("💡 Los valores de la matriz representan los montos totales enviados consolidados. Las columnas del 1 al 31 muestran la distribución real por día del mes.")
-    else:
-        st.info("ℹ️ No hay datos de fechas válidas disponibles para estructurar la matriz mensual.")
 
 
     
 
 
-    # ==========================================
+# ==========================================
 # CALENDARIOS, COBROS Y PANEL DE CONTROL HÍBRIDO
 # ==========================================
 elif opcion_menu == "🏪 Por Tienda & Dias" and not df.empty:
