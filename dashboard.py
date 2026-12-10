@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.08:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.09:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
@@ -219,13 +219,26 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
             lambda r: f"{r['MES'][:3].upper()} {int(r['AÑO'])}" if varios_anos else r['MES'].upper(),
             axis=1
         )
+        df_d['INFO_EXTRA'] = ""
         titulo_eje_x = "Periodo Mensual"
         etiqueta_hover_x = "Mes"
     else:
         # Vista DIARIA (cuando se filtra un solo mes específico)
-        df_d = df_f.groupby('NODIA').agg({'VALOR-ENVIADO': 'sum', 'VALOR': 'sum'}).reset_index()
+        df_temp_dia = df_f.copy()
+        if 'FECHA' in df_temp_dia.columns:
+            dias_map = {0: 'Lunes', 1: 'Martes', 2: 'Miércoles', 3: 'Jueves', 4: 'Viernes', 5: 'Sábado', 6: 'Domingo'}
+            df_temp_dia['NOMBRE_DIA'] = pd.to_datetime(df_temp_dia['FECHA'], errors='coerce').dt.dayofweek.map(dias_map).fillna('')
+        else:
+            df_temp_dia['NOMBRE_DIA'] = ""
+
+        df_d = df_temp_dia.groupby('NODIA').agg({
+            'VALOR-ENVIADO': 'sum', 
+            'VALOR': 'sum',
+            'NOMBRE_DIA': 'first'
+        }).reset_index()
         df_d = df_d.sort_values(by='NODIA').reset_index(drop=True)
         df_d['EJE_X'] = df_d['NODIA']
+        df_d['INFO_EXTRA'] = df_d['NOMBRE_DIA'].apply(lambda d: f" ({d})" if d != "" else "")
         titulo_eje_x = "Día del Mes"
         etiqueta_hover_x = "Día"
 
@@ -241,43 +254,50 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
     
     fig = go.Figure()
     
-    # Barras de Enviado (con Requerido en el tooltip)
+    # 1) Barras de Enviado con monto visible adentro en blanco y nombre de día en el tooltip
     fig.add_trace(go.Bar(
         x=df_d['EJE_X'], 
         y=df_d['ENVIADO_K'], 
         name="Enviado (Q)", 
         marker_color='#1f77b4',
-        customdata=df_d['REQUERIDO_K'],
-        hovertemplate=f"<b>{etiqueta_hover_x}:</b> %{{x}}<br><b>Requerido:</b> Q%{{customdata:,.1f}}k<br><b>Enviado:</b> Q%{{y:,.1f}}k<extra></extra>"
+        text=df_d['ENVIADO_K'].apply(lambda v: f"Q{v:,.0f}k" if v >= 15 else ""),
+        textposition="inside",
+        insidetextanchor="middle",
+        textfont=dict(color="white", size=10, family="Arial"),
+        customdata=list(zip(df_d['REQUERIDO_K'], df_d['INFO_EXTRA'])),
+        hovertemplate=f"<b>{etiqueta_hover_x}:</b> %{{x}}%{{customdata[1]}}<br><b>Requerido:</b> Q%{{customdata[0]:,.1f}}k<br><b>Enviado:</b> Q%{{y:,.1f}}k<extra></extra>"
     ))
     
-    # Línea de Fill Rate %
+    # 2) Línea de Fill Rate % con el porcentaje visible encima de cada punto
     fig.add_trace(go.Scatter(
         x=df_d['EJE_X'], 
         y=df_d['FR_PORCENTAJE'], 
         name="FR %", 
         yaxis="y2", 
-        mode="lines+markers", 
+        mode="lines+markers+text", 
         line=dict(color="#FFA500", width=3),
         marker=dict(color=colores_fr, size=9, symbol="circle", line=dict(width=1, color="white")),
+        text=df_d['FR_PORCENTAJE'].apply(lambda p: f"{p:.0f}%" if p > 0 else ""),
+        textposition="top center",
+        textfont=dict(color="#B7791F", size=9, family="Arial Black"),
         hovertemplate="<b>FR %:</b> %{y:.1f}%<extra></extra>"
     ))
     
-    # Layout con bloqueo táctil en los 3 ejes (xaxis, yaxis, yaxis2) y en la leyenda
- # Determina si el eje X debe ir de 1 en 1 (solo en vista diaria)
+    # Determina si el eje X debe ir de 1 en 1 (solo en vista diaria)
     paso_eje_x = 1 if len(meses_unicos) <= 1 else None
 
     fig.update_layout(
         xaxis=dict(
             title=titulo_eje_x, 
             fixedrange=True,
-            dtick=paso_eje_x  # <--- Muestra 1, 2, 3, 4... todos los días sin saltos
+            dtick=paso_eje_x,
+            tickfont=dict(size=10)
         ),
         yaxis=dict(title="Q (en miles)", tickformat=",.0f", ticksuffix="k", fixedrange=True), 
-        yaxis2=dict(title="%", overlaying="y", side="right", tickformat=".1f", range=[0, 105], fixedrange=True), 
+        yaxis2=dict(title="%", overlaying="y", side="right", tickformat=".0f", range=[0, 118], fixedrange=True), 
         legend=dict(x=0, y=1.1, orientation="h", itemclick=False, itemdoubleclick=False), 
         hovermode="x unified",
-        margin=dict(l=20, r=20, t=40, b=20)
+        margin=dict(l=20, r=20, t=45, b=20)
     )
     
     # Línea de referencia horizontal roja en el 80%
@@ -291,13 +311,14 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
     # Etiqueta de texto (80%)
     fig.add_annotation(
         xref="paper", yref="y2",
-        x=0.98, y=82,
+        x=0.98, y=83,
         text="(80%)",
         showarrow=False,
         font=dict(color="#FF4B4B", size=10, family="Arial Black")
     )
     
     st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False})
+
     
     # --- 2. GRÁFICA DE PASTEL POR FAMILIA (CON BLOQUEO DE LEYENDA Y BARRA) ---
     fig_pie = px.pie(
