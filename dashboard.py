@@ -368,8 +368,7 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
 # fin de grafica  resumen ceo diario 
 
 
-
-    # fin parte 1 caja 2
+# INICIO RESUMEN CEO Y PROYECCIONES
 
 if opcion_menu == "📈 Resumen Ceo & Proyecciones":
     st.markdown("<h2 style='color: #1A365D; font-family: serif;'>📈 Resumen Ceo & Modelos de Proyección</h2>", unsafe_allow_html=True)
@@ -545,23 +544,50 @@ if opcion_menu == "📈 Resumen Ceo & Proyecciones":
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # --- 5. 📈 GRÁFICA DE TENDENCIA, PROYECCIÓN Y AVANCE REAL ---
+    # --- 5. 📈 GRÁFICA DE TENDENCIA: BARRAS + LÍNEA + PROYECCIÓN Y AVANCE REAL ---
     st.markdown(f"### 📊 Tendencia Histórica, Proyección y Avance {mes_objetivo_nombre} {ano_objetivo}")
+
+    def fmt_etiqueta(val):
+        if val <= 0:
+            return ""
+        if abs(val) >= 1_000_000:
+            return f"Q{val / 1_000_000:.1f}M"
+        elif abs(val) >= 1_000:
+            return f"Q{val / 1_000:.0f}K"
+        return f"Q{val:,.0f}"
 
     fig_proyecciones = go.Figure()
 
-    # 1) Línea azul: Histórico real separado cronológicamente hasta el último mes cerrado
+    # 1) Barras suaves en tono arena/dorado para los meses cerrados (con el monto adentro)
+    etiquetas_reales = [fmt_etiqueta(v) for v in valores_reales]
+    fig_proyecciones.add_trace(go.Bar(
+        x=meses_grafica,
+        y=valores_reales,
+        name='Histórico Cerrado',
+        width=0.42,
+        marker_color='#DFC8A2',
+        marker_line_color='#C29B68',
+        marker_line_width=1,
+        text=etiquetas_reales,
+        textposition='inside',
+        insidetextanchor='middle',
+        textangle=0,
+        textfont=dict(color='#1A365D', size=9, family='Arial Black'),
+        hovertemplate='Periodo: %{x}<br>Cierre Real: Q %{y:,.2f}<extra></extra>'
+    ))
+
+    # 2) Línea azul limpia sobre las barras para marcar la curva de tendencia
     fig_proyecciones.add_trace(go.Scatter(
         x=meses_grafica,
         y=valores_reales,
         mode='lines+markers',
-        name='Histórico Cerrado',
-        line=dict(color='#1A365D', width=4),
-        marker=dict(size=7),
-        hovertemplate='Periodo: %{x}<br>Cierre Real: Q %{y:,.2f}<extra></extra>'
+        name='Tendencia',
+        line=dict(color='#1A365D', width=3, shape='spline'),
+        marker=dict(size=7, color='#1A365D'),
+        hoverinfo='skip'
     ))
 
-    # 2) Línea dorada punteada: Proyección desde el último cierre hasta la meta del mes en curso
+    # 3) Línea dorada punteada: Proyección con etiqueta destacada arriba
     if len(meses_grafica) > 0:
         x_proy = [meses_grafica[-1], etiqueta_objetivo]
         y_proy = [valores_reales[-1], monto_proyectado]
@@ -569,40 +595,73 @@ if opcion_menu == "📈 Resumen Ceo & Proyecciones":
         fig_proyecciones.add_trace(go.Scatter(
             x=x_proy,
             y=y_proy,
-            mode='lines+markers',
+            mode='lines+markers+text',
             name=f'🔮 Meta {etiqueta_objetivo} ({signo}{pct_crecimiento}%)',
             line=dict(color='#C29B68', width=3, dash='dash'),
-            marker=dict(size=10, symbol='diamond'),
+            marker=dict(size=10, symbol='diamond', color='#1A365D', line=dict(width=1.5, color='#C29B68')),
+            text=["", f"Meta: {fmt_etiqueta(monto_proyectado)}"],
+            textposition='top center',
+            textfont=dict(color='#9C7A4C', size=10, family='Arial Black'),
             hovertemplate='Periodo: %{x}<br>Meta Proyectada: Q %{y:,.2f}<extra></extra>'
         ))
 
-    # 3) Barra verde: Avance real acumulado en el mes en curso
+    # 4) Barra verde: Avance real acumulado con texto horizontal limpio
     if monto_avance_actual > 0:
+        texto_barra = f"{fmt_etiqueta(monto_avance_actual)}<br>({pct_avance_meta:.0f}%)"
         fig_proyecciones.add_trace(go.Bar(
             x=[etiqueta_objetivo],
             y=[monto_avance_actual],
             name=f'✅ Avance Real {etiqueta_objetivo} ({pct_avance_meta:.1f}% de meta)',
-            marker_color='rgba(46, 139, 87, 0.75)',
-            width=0.35,
+            width=0.42,
+            marker_color='rgba(46, 139, 87, 0.80)',
+            marker_line_color='#2E8B57',
+            marker_line_width=1,
+            text=[texto_barra],
+            textposition='auto',
+            textangle=0,  # <--- Evita que el texto se gire verticalmente
+            textfont=dict(size=9, family='Arial Black'),
             hovertemplate=f'Periodo: %{{x}}<br>Avance Actual: Q %{{y:,.2f}}<br>Cumplimiento: {pct_avance_meta:.1f}%<extra></extra>'
         ))
 
-    # Estilos del layout gráfico (con bloqueo táctil para celular)
+    todos_valores = valores_reales + [monto_proyectado, monto_avance_actual]
+    max_y = max(todos_valores) if todos_valores else 100
+
     fig_proyecciones.update_layout(
+        barmode='overlay',
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,itemclick=False,        # <--- Evita que se oculte la serie al tocarla
-        itemdoubleclick=False),
-        margin=dict(l=20, r=20, t=40, b=20),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            itemclick=False,
+            itemdoubleclick=False
+        ),
+        margin=dict(l=20, r=20, t=45, b=20),
         plot_bgcolor='rgba(0,0,0,0)',
         paper_bgcolor='rgba(0,0,0,0)',
-        xaxis=dict(title="Periodo Cronológico", gridcolor='#EAE6DF', fixedrange=True),
-        yaxis=dict(title="Monto Facturado (Q)", gridcolor='#EAE6DF', fixedrange=True)
+        xaxis=dict(
+            title="Periodo Cronológico",
+            type="category",
+            gridcolor='#EAE6DF',
+            tickfont=dict(size=10),
+            fixedrange=True
+        ),
+        yaxis=dict(
+            title="Monto Facturado (Q)",
+            gridcolor='#EAE6DF',
+            range=[0, max_y * 1.18],
+            fixedrange=True
+        )
     )
 
     st.plotly_chart(fig_proyecciones, use_container_width=True, config={'displayModeBar': False})
+    
 
 
-    # fin caja 2 parte 2
+
+# FIN RESUMEN CEO Y PROYECCIONES
 
 # inicio grafica TOP MARGEN REAL    
 
