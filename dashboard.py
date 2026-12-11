@@ -81,7 +81,7 @@ if not st.session_state["sesion_activa"]:
     st.markdown("<br><br><h2 style='text-align: center; color: #1A365D;'>🔒 ERP Gerencial Planta - Inicio de Sesión</h2>", unsafe_allow_html=True)
     c_izq, c_cen, c_der = st.columns(3) # CORREGIDO: columns(3) evita errores de ejecución
     with c_cen:
-        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.09:")
+        st.write("Introduce las credenciales para desbloquear los paneles del sistema v2.10:")
         usuario_inp = st.text_input("Usuario (admin o gerente):")
         clave_inp = st.text_input("Contraseña:", type="password")
         btn_entrar = st.button("Ingresar al Sistema ERP", use_container_width=True)
@@ -279,7 +279,7 @@ if opcion_menu == "📊 Resumen Ceo Diario" and not df.empty:
         marker=dict(color=colores_fr, size=9, symbol="circle", line=dict(width=1, color="white")),
         text=df_d['FR_PORCENTAJE'].apply(lambda p: f"{p:.0f}%" if p > 0 else ""),
         textposition="top center",
-        textfont=dict(color="#B7791F", size=9, family="Arial Black"),
+        textfont=dict(color="#140104", size=7, family="Arial Black"),
         hovertemplate="<b>FR %:</b> %{y:.1f}%<extra></extra>"
     ))
     
